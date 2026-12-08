@@ -1,0 +1,12 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Escala</title></head><body>
+<p id="msg" style="font-family:Arial;padding:20px">Carregando escala...</p>
+<script>
+(function(){
+  try {
+    var h = location.hash.slice(1);
+    if (!h) { document.getElementById('msg').textContent = 'Nenhuma escala para imprimir. Volte ao app e toque em Imprimir.'; return; }
+    var html = decodeURIComponent(escape(atob(decodeURIComponent(h))));
+    document.open(); document.write(html); document.close();
+  } catch (e) { document.getElementById('msg').textContent = 'Erro ao abrir a escala: ' + e.message; }
+})();
+</script></body></html>

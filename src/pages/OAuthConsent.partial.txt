@@ -1,0 +1,90 @@
+// INCOMPLETE: src/pages/OAuthConsent.jsx — only lines 154–239 were captured; lines 1–153
+// (imports, state, consent-info loading, respond(), the decided/checking branches) are missing.
+// Kept as .txt so it is not compiled. OAuthConsent is not routed in App.jsx.
+       icon={ShieldCheck}
+       title={decided === "approve" ? "Access granted" : "Access denied"}
+       subtitle={`You can return to ${client} and close this window.`}
+     />
+   );
+ }
+
+ // Terminal: the authorization request is no longer valid (tool set changed +
+ // handle consumed). Retrying can't succeed, so show reconnect guidance with
+ // no approve/deny controls.
+ if (reconnect) {
+   return (
+     <AuthLayout icon={ShieldCheck} title="Reconnect required">
+       <div className="p-3 rounded-lg bg-destructive/10 text-destructive text-sm">
+         {reconnect}
+       </div>
+     </AuthLayout>
+   );
+ }
+
+
+   // No consent details means nothing trustworthy to approve: a failed
+   // consent-info load (expired handle, rate limit, transient error) renders
+   // the error alone, never the approve/deny controls.
+   if (error && !info) {
+     return (
+       <AuthLayout icon={ShieldCheck} title="Authorize access">
+         <div className="p-3 rounded-lg bg-destructive/10 text-destructive text-sm">
+           {error}
+         </div>
+       </AuthLayout>
+     );
+   }
+
+   const tools = Array.isArray(info.tools) ? info.tools : [];
+
+   return (
+     <AuthLayout
+       icon={ShieldCheck}
+       title="Authorize access"
+       subtitle={`${client} wants to access ${appName} on your behalf`}
+     >
+       {error && (
+         <div className="mb-4 p-3 rounded-lg bg-destructive/10 text-destructive text-sm">
+           {error}
+         </div>
+       )}
+
+       <p className="text-sm font-medium text-foreground mb-2">
+         {tools.length ? `It will be able to use these tools in ${appName}:` : "No tools requested"}
+       </p>
+       {tools.length > 0 && (
+         <ul className="space-y-2 text-sm mb-6">
+           {tools.map((tool) => (
+             <li key={tool.name} className="flex flex-col">
+               <span className="text-foreground font-medium">
+                 {tool.title || tool.name}
+               </span>
+               {tool.description && (
+                 <span className="text-muted-foreground">{tool.description}</span>
+               )}
+             </li>
+           ))}
+         </ul>
+       )}
+
+       <div className="flex gap-3">
+         <Button
+           variant="outline"
+           className="flex-1 h-12 font-medium"
+           disabled={submitting}
+           onClick={() => respond("deny")}
+         >
+           Deny
+         </Button>
+         <Button
+           className="flex-1 h-12 font-medium"
+           disabled={submitting}
+           onClick={() => respond("approve")}
+         >
+           {submitting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
+           Approve
+         </Button>
+       </div>
+     </AuthLayout>
+   );
+ }
