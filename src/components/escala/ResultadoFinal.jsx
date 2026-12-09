@@ -118,7 +118,7 @@ td.peca{width:1%;white-space:nowrap;font-weight:700}
 <h2>Escala Semanal</h2>
 ${periodoHtml}
 <table id="tb"><thead><tr><th>Pe\u00e7a</th><th>Seg \u2013 Qua \u00b7 at\u00e9 12h</th><th>Qua 13:30 \u2013 Sex</th></tr></thead><tbody>${blocos}</tbody></table>
-<div class="rodape">A troca da escala \u00e9 feita toda quarta-feira ap\u00f3s o intervalo de almo\u00e7o.<br>Esta escala est\u00e1 sujeita a altera\u00e7\u00f5es em decorr\u00eancia da aus\u00eancia de colaboradores.</div>
+<div class="rodape"><span style="color:#c81e1e">A troca da escala \u00e9 feita toda quarta-feira ap\u00f3s o intervalo de almo\u00e7o.</span><br>Esta escala est\u00e1 sujeita a altera\u00e7\u00f5es em decorr\u00eancia da aus\u00eancia de colaboradores.</div>
 </div>
 <script>
 window.onload = function() {
@@ -192,9 +192,9 @@ setTimeout(function(){ window.print(); }, 400);
   return (
     <div className="space-y-6">
       {/* Aviso da troca de escala (virada na quarta após o almoço) */}
-      <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5">
-        <Info className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
-        <p className="text-xs font-medium text-amber-900 leading-relaxed">{AVISO_TROCA}</p>
+      <div className="flex items-start gap-2 bg-red-600 border border-red-700 rounded-xl px-3 py-2.5 shadow-md">
+        <Info className="w-5 h-5 text-white flex-shrink-0 mt-0.5" />
+        <p className="text-sm font-bold text-white leading-relaxed">{AVISO_TROCA}</p>
       </div>
       <div className="space-y-3">
         <div className="flex items-center justify-between">

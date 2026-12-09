@@ -306,7 +306,7 @@ tr.total td{background:#000;color:#fff;font-weight:700;font-size:.85em;border:1p
 <div class="cab"><img src="${logo}" alt="" onerror="this.style.display='none'"><div class="tit"><h2>Escala Semanal de Produção</h2>${periodoLabel ? `<div class="per">${periodoLabel}</div>` : ''}</div><div class="emi">Emitido em<br>${emissao}</div></div>
 <table id="tb"><thead><tr><th>Peça</th><th>Seg – Qua · até 12h</th><th class="qtd">Qtd</th><th>Qua 13:30 – Sex</th><th class="qtd">Qtd</th></tr></thead><tbody>${corpo}<tr class="total"><td>TOTAL</td><td></td><td class="qtd">${totSeg}</td><td></td><td class="qtd">${totQui}</td></tr></tbody></table>
 ${notas.trim() ? `<div class="notas"><b>Observações:</b> ${esc(notas.trim())}</div>` : ''}
-<div class="rodape">A troca da escala é feita toda quarta-feira após o intervalo de almoço.<br>Esta escala está sujeita a alterações em decorrência da ausência de colaboradores.</div>
+<div class="rodape"><span style="color:#c81e1e">A troca da escala é feita toda quarta-feira após o intervalo de almoço.</span><br>Esta escala está sujeita a alterações em decorrência da ausência de colaboradores.</div>
 </div>
 <script>
 function ajustar() {
@@ -354,9 +354,9 @@ setTimeout(iniciar, 1500);
   return (
     <div className="space-y-3">
       {/* Aviso da troca de escala (virada na quarta após o almoço) */}
-      <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5">
-        <Info className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
-        <p className="text-xs font-medium text-amber-900 leading-relaxed">{AVISO_TROCA}</p>
+      <div className="flex items-start gap-2 bg-red-600 border border-red-700 rounded-xl px-3 py-2.5 shadow-md">
+        <Info className="w-5 h-5 text-white flex-shrink-0 mt-0.5" />
+        <p className="text-sm font-bold text-white leading-relaxed">{AVISO_TROCA}</p>
       </div>
       {/* Salvar / Imprimir */}
       <div className="bg-muted/40 border border-border rounded-xl p-3 space-y-2">
