@@ -6,7 +6,7 @@ import { useState, useEffect } from 'react';
 import { base44 } from '@/api/supabaseClient';
 import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
-import { AlertTriangle, Check, Info, Printer, Save, Sparkles, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Info, Printer, Save, Sparkles, Trash2, X } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
 
 const AVISO_TROCA = 'A troca da escala é feita toda quarta-feira após o intervalo de almoço.';
@@ -30,6 +30,7 @@ export default function AtribuirCarnes({ pessoas: pessoasInit, carnes, onRefresh
   const [notas, setNotas] = useState('');
   // Rascunho gerado pela IA: { seg_qua: {nome: [carnes]}, qui_sab: {...} }. Fica só na tela até "Aplicar".
   const [rascunho, setRascunho] = useState(null);
+  const [rascunhoOrigem, setRascunhoOrigem] = useState(null); // 'ia' | 'copia'
   const [iaInfo, setIaInfo] = useState(null); // { justificativas, avisos, violacoes, modelo }
   const [gerando, setGerando] = useState(false);
   const [ia, setIa] = useState(() => { try { return localStorage.getItem('mercuescala_ia') || 'auto'; } catch { return 'auto'; } });
@@ -63,6 +64,7 @@ export default function AtribuirCarnes({ pessoas: pessoasInit, carnes, onRefresh
     try {
       const r = await base44.functions.gerarEscalaIA(ia);
       setRascunho({ seg_qua: r.seg_qua || {}, qui_sab: r.qui_sab || {} });
+      setRascunhoOrigem('ia');
       setIaInfo({
         justificativas: r.justificativas || [],
         avisos: r.avisos || [],
@@ -77,6 +79,7 @@ export default function AtribuirCarnes({ pessoas: pessoasInit, carnes, onRefresh
   };
   const descartarRascunho = () => {
     setRascunho(null);
+    setRascunhoOrigem(null);
     setIaInfo(null);
   };
   const aplicarRascunho = async () => {
@@ -91,12 +94,61 @@ export default function AtribuirCarnes({ pessoas: pessoasInit, carnes, onRefresh
       }
       await onRefresh();
       setRascunho(null);
+      setRascunhoOrigem(null);
       toast.success('Rascunho aplicado! Agora informe as datas e clique em "Salvar histórico".');
     } catch {
       toast.error('Erro ao aplicar o rascunho. Verifique se você tem permissão de admin.');
       onRefresh();
     }
     setAplicando(false);
+  };
+
+  // ---- Copiar escala anterior ----
+  // Última semana salva no histórico = data_inicio do 1º bloco (segunda) com registros.
+  // Ignora datas soltas com poucos registros (salvamento parcial) ao escolher a semana.
+  const somaDiasISO = (iso, n) => {
+    const [y, m, d] = iso.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d + n));
+    return dt.toISOString().slice(0, 10);
+  };
+  const fmtData = (iso) => {
+    const [, m, d] = iso.split('-');
+    return `${d}/${m}`;
+  };
+  const contagemSeg = {};
+  historico.forEach((h) => {
+    if (h.turno === 'seg_qua' && h.data_inicio) contagemSeg[h.data_inicio] = (contagemSeg[h.data_inicio] || 0) + 1;
+  });
+  const datasSeg = Object.keys(contagemSeg).sort();
+  const ultimaSemana = [...datasSeg].reverse().find((d) => contagemSeg[d] >= 10) || datasSeg.at(-1) || null;
+  const copiarEscalaAnterior = () => {
+    if (!ultimaSemana) {
+      toast.error('Nenhuma escala salva no histórico para copiar.');
+      return;
+    }
+    const nomesPessoas = new Set(pessoasInit.map((p) => p.nome));
+    const nomesCarnes = new Set(carnes.map((c) => c.nome));
+    const draft = { seg_qua: {}, qui_sab: {} };
+    historico.forEach((h) => {
+      if (!nomesPessoas.has(h.pessoa_nome) || !nomesCarnes.has(h.carne_nome)) return;
+      const noSeg = h.turno === 'seg_qua' && h.data_inicio === ultimaSemana;
+      // 2º bloco começa na quarta (início+2); a janela até sexta cobre registros antigos (quinta)
+      const noQui =
+        h.turno === 'qui_sab' && h.data_inicio > ultimaSemana && h.data_inicio <= somaDiasISO(ultimaSemana, 4);
+      if (!noSeg && !noQui) return;
+      const turno = noSeg ? 'seg_qua' : 'qui_sab';
+      const lista = draft[turno][h.pessoa_nome] || (draft[turno][h.pessoa_nome] = []);
+      if (!lista.includes(h.carne_nome)) lista.push(h.carne_nome);
+    });
+    const total = Object.values(draft.seg_qua).flat().length + Object.values(draft.qui_sab).flat().length;
+    if (total === 0) {
+      toast.error('A última semana salva está vazia.');
+      return;
+    }
+    setRascunho(draft);
+    setRascunhoOrigem('copia');
+    setIaInfo(null);
+    toast.success(`Escala de ${fmtData(ultimaSemana)} copiada! Ajuste e clique em "Aplicar rascunho".`);
   };
 
   const executarToggle = (pessoa, carneNome, campo) => {
@@ -179,7 +231,7 @@ export default function AtribuirCarnes({ pessoas: pessoasInit, carnes, onRefresh
   };
   const salvarHistorico = async () => {
     if (rascunho) {
-      toast.error('Aplique ou descarte o rascunho da IA antes de salvar o histórico.');
+      toast.error('Aplique ou descarte o rascunho antes de salvar o histórico.');
       return;
     }
     if (!dataInicio) {
@@ -422,14 +474,48 @@ setTimeout(iniciar, 1500);
           />
         </div>
       </div>
-      {/* Gerar com IA (somente admin) */}
-      {isAdmin && (
-        <div className="bg-violet-50 border border-violet-200 rounded-xl p-3 space-y-2">
+      {/* Copiar escala anterior (somente admin) */}
+      {isAdmin && !rascunho && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 space-y-2">
           <div className="flex flex-wrap items-center gap-2 justify-between">
             <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-violet-600" />
-              <span className="text-sm font-semibold text-violet-900">
-                {rascunho ? 'Rascunho da IA — ainda não salvo' : 'Gerar escala com IA'}
+              <Copy className="w-4 h-4 text-emerald-600" />
+              <span className="text-sm font-semibold text-emerald-900">Copiar escala anterior</span>
+            </div>
+            <button
+              onClick={copiarEscalaAnterior}
+              disabled={!ultimaSemana}
+              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-colors disabled:opacity-50"
+            >
+              <Copy className="w-3.5 h-3.5" />{' '}
+              {ultimaSemana
+                ? `Copiar escala de ${fmtData(ultimaSemana)} a ${fmtData(somaDiasISO(ultimaSemana, 4))}`
+                : 'Sem escala salva'}
+            </button>
+          </div>
+          <p className="text-xs text-emerald-900/80">
+            Preenche a semana com a última escala salva no histórico, como ponto de partida. Nada é salvo até você
+            aplicar. Nomes com o sinal de alerta repetem o corte da semana copiada (trava de {DIAS_BLOQUEIO} dias) —
+            troque quem precisar antes de aplicar.
+          </p>
+        </div>
+      )}
+      {/* Gerar com IA (somente admin) */}
+      {isAdmin && (
+        <div className={`${rascunhoOrigem === 'copia' ? 'bg-emerald-50 border-emerald-200' : 'bg-violet-50 border-violet-200'} border rounded-xl p-3 space-y-2`}>
+          <div className="flex flex-wrap items-center gap-2 justify-between">
+            <div className="flex items-center gap-2">
+              {rascunhoOrigem === 'copia' ? (
+                <Copy className="w-4 h-4 text-emerald-600" />
+              ) : (
+                <Sparkles className="w-4 h-4 text-violet-600" />
+              )}
+              <span className={`text-sm font-semibold ${rascunhoOrigem === 'copia' ? 'text-emerald-900' : 'text-violet-900'}`}>
+                {rascunho
+                  ? rascunhoOrigem === 'copia'
+                    ? 'Cópia da escala anterior — ainda não salva'
+                    : 'Rascunho da IA — ainda não salvo'
+                  : 'Gerar escala com IA'}
               </span>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -446,17 +532,19 @@ setTimeout(iniciar, 1500);
                   <button
                     onClick={aplicarRascunho}
                     disabled={aplicando}
-                    className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-violet-600 text-white rounded-xl hover:bg-violet-700 transition-colors disabled:opacity-50"
+                    className={`flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white rounded-xl transition-colors disabled:opacity-50 ${rascunhoOrigem === 'copia' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-violet-600 hover:bg-violet-700'}`}
                   >
                     <Check className="w-3.5 h-3.5" /> {aplicando ? 'Aplicando...' : 'Aplicar rascunho'}
                   </button>
-                  <button
-                    onClick={gerarComIA}
-                    disabled={gerando || aplicando}
-                    className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border border-violet-300 bg-white text-violet-800 rounded-xl hover:bg-violet-100 transition-colors disabled:opacity-50"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" /> {gerando ? 'Gerando...' : 'Gerar de novo'}
-                  </button>
+                  {rascunhoOrigem === 'ia' && (
+                    <button
+                      onClick={gerarComIA}
+                      disabled={gerando || aplicando}
+                      className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border border-violet-300 bg-white text-violet-800 rounded-xl hover:bg-violet-100 transition-colors disabled:opacity-50"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" /> {gerando ? 'Gerando...' : 'Gerar de novo'}
+                    </button>
+                  )}
                   <button
                     onClick={descartarRascunho}
                     disabled={aplicando}
@@ -468,6 +556,7 @@ setTimeout(iniciar, 1500);
               )}
             </div>
           </div>
+          {(!rascunho || rascunhoOrigem === 'ia') && (
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-xs text-violet-900/80">IA:</span>
             {[['auto', 'Automático'], ['gemini', 'Gemini'], ['groq', 'Groq']].map(([v, rot]) => (
@@ -478,6 +567,7 @@ setTimeout(iniciar, 1500);
             ))}
             {ia === 'auto' && <span className="text-[11px] text-violet-900/70">tenta o Gemini e, se falhar, usa a Groq</span>}
           </div>
+          )}
           {!rascunho && !iaInfo && (
             <p className="text-xs text-violet-900/80">
               A IA monta uma sugestão usando o histórico, sexo, incompatibilidades, postos fixos e as regras extras
@@ -675,6 +765,8 @@ setTimeout(iniciar, 1500);
                               }));
                         const dias = diasDesdeUltimaAtribuicao(pessoa.nome, carne.nome);
                         const bloqueado = !sel && dias !== null && dias < DIAS_BLOQUEIO;
+                        // No rascunho (cópia/IA), destaca quem repete corte dentro da trava
+                        const repetido = sel && !!rascunho && dias !== null && dias < DIAS_BLOQUEIO;
                         return (
                           <button
                             key={pessoa.id}
@@ -683,13 +775,15 @@ setTimeout(iniciar, 1500);
                             title={
                               temPecaForaDoGrupo
                                 ? 'Já atribuído a peça de outro grupo neste turno'
-                                : bloqueado
-                                  ? `Última atribuição: ${dias} dias atrás`
-                                  : ''
+                                : repetido
+                                  ? `Repete o corte de ${dias} dias atrás (trava de ${DIAS_BLOQUEIO} dias)`
+                                  : bloqueado
+                                    ? `Última atribuição: ${dias} dias atrás`
+                                    : ''
                             }
                             className={`flex items-center gap-1 px-2.5 py-2 rounded-full text-xs font-medium transition-all border min-h-[44px] ${
                               sel
-                                ? 'text-white border-transparent font-semibold shadow-sm'
+                                ? `text-white border-transparent font-semibold shadow-sm ${repetido ? 'ring-2 ring-amber-400 ring-offset-1' : ''}`
                                 : temPecaForaDoGrupo
                                   ? 'bg-muted text-foreground/60 border-border line-through cursor-not-allowed'
                                   : bloqueado
@@ -700,7 +794,8 @@ setTimeout(iniciar, 1500);
                               sel ? { backgroundColor: carne.cor || '#888', borderColor: carne.cor || '#888' } : {}
                             }
                           >
-                            {sel && <Check className="w-3 h-3 flex-shrink-0" />}
+                            {sel && !repetido && <Check className="w-3 h-3 flex-shrink-0" />}
+                            {repetido && <AlertTriangle className="w-3 h-3 flex-shrink-0" />}
                             {bloqueado && !sel && <AlertTriangle className="w-3 h-3 flex-shrink-0" />}
                             {pessoa.nome}
                             {bloqueado && !sel && <span className="text-[10px] opacity-70 ml-0.5">{dias}d</span>}
