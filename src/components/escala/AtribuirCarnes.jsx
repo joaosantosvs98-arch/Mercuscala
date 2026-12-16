@@ -8,13 +8,8 @@ import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
 import { AlertTriangle, Check, Copy, Info, Printer, Save, Sparkles, Trash2, X } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
+import { AVISO_TROCA, INICIO_RODIZIO, blocosAPartir, hojeISO, inicioBlocoAtual } from '@/lib/blocos';
 
-const AVISO_TROCA = 'A troca da escala é feita toda quarta-feira após o intervalo de almoço.';
-
-const TURNOS = [
-  { key: 'carnes_atribuidas', label: 'Seg – Qua · até 12h' },
-  { key: 'carnes_atribuidas_quisa', label: 'Qua 13:30 – Sex' },
-];
 const DIAS_TRAVA_PADRAO = 20;
 
 export default function AtribuirCarnes({ pessoas: pessoasInit, carnes, onRefresh }) {
@@ -23,8 +18,8 @@ export default function AtribuirCarnes({ pessoas: pessoasInit, carnes, onRefresh
   const [confirmacao, setConfirmacao] = useState(null);
   const [limpando, setLimpando] = useState(false);
   const [confirmLimpar, setConfirmLimpar] = useState(false);
-  const [dataInicio, setDataInicio] = useState('');
-  const [dataFim, setDataFim] = useState('');
+  const [dataInicio, setDataInicio] = useState(() => inicioBlocoAtual(hojeISO()));
+  const [dataFim, setDataFim] = useState(() => blocosAPartir(inicioBlocoAtual(hojeISO())).fim2);
   const [salvando, setSalvando] = useState(false);
   const [orientacao, setOrientacao] = useState('landscape');
   const [notas, setNotas] = useState('');
@@ -38,6 +33,16 @@ export default function AtribuirCarnes({ pessoas: pessoasInit, carnes, onRefresh
   const [aplicando, setAplicando] = useState(false);
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
+  // Blocos de 3 dias úteis a partir da data de início escolhida
+  const blocos = blocosAPartir(dataInicio || inicioBlocoAtual(hojeISO()));
+  const TURNOS = [
+    { key: 'carnes_atribuidas', label: blocos.label1 },
+    { key: 'carnes_atribuidas_quisa', label: blocos.label2 },
+  ];
+  const trocarDataInicio = (valor) => {
+    setDataInicio(valor);
+    if (valor) setDataFim(blocosAPartir(valor).fim2);
+  };
 
   const [DIAS_BLOQUEIO, setDiasBloqueio] = useState(DIAS_TRAVA_PADRAO);
   useEffect(() => {
@@ -132,9 +137,12 @@ export default function AtribuirCarnes({ pessoas: pessoasInit, carnes, onRefresh
     historico.forEach((h) => {
       if (!nomesPessoas.has(h.pessoa_nome) || !nomesCarnes.has(h.carne_nome)) return;
       const noSeg = h.turno === 'seg_qua' && h.data_inicio === ultimaSemana;
-      // 2º bloco começa na quarta (início+2); a janela até sexta cobre registros antigos (quinta)
-      const noQui =
-        h.turno === 'qui_sab' && h.data_inicio > ultimaSemana && h.data_inicio <= somaDiasISO(ultimaSemana, 4);
+      // 2º bloco: no rodízio novo começa no 4º dia útil; registros antigos
+      // (antes de 21/12/2026) começavam na quarta/quinta da mesma semana.
+      const ini2Esperado = ultimaSemana >= INICIO_RODIZIO ? blocosAPartir(ultimaSemana).ini2 : null;
+      const noQui = ini2Esperado
+        ? h.turno === 'qui_sab' && h.data_inicio === ini2Esperado
+        : h.turno === 'qui_sab' && h.data_inicio > ultimaSemana && h.data_inicio <= somaDiasISO(ultimaSemana, 4);
       if (!noSeg && !noQui) return;
       const turno = noSeg ? 'seg_qua' : 'qui_sab';
       const lista = draft[turno][h.pessoa_nome] || (draft[turno][h.pessoa_nome] = []);
@@ -239,19 +247,13 @@ export default function AtribuirCarnes({ pessoas: pessoasInit, carnes, onRefresh
       return;
     }
     setSalvando(true);
-    // Cada turno guarda as próprias datas (regime 5x2, virada na quarta após o almoço):
-    // 1º bloco = segunda a quarta até 12h (início a início+2);
-    // 2º bloco = quarta 13:30 a sexta (início+2 ao fim da semana, sexta = início+4).
-    const somaDias = (iso, n) => {
-      const [y, m, d] = iso.split('-').map(Number);
-      const dt = new Date(Date.UTC(y, m - 1, d + n));
-      return dt.toISOString().slice(0, 10);
-    };
-    const fimSemana = dataFim && dataFim >= dataInicio ? dataFim : somaDias(dataInicio, 4);
-    const segIni = dataInicio;
-    const segFim = somaDias(dataInicio, 2) < fimSemana ? somaDias(dataInicio, 2) : fimSemana;
-    const quiIni = somaDias(dataInicio, 2) <= fimSemana ? somaDias(dataInicio, 2) : fimSemana;
-    const quiFim = fimSemana;
+    // Cada bloco guarda as próprias datas: bloco 1 = 3 dias úteis a partir
+    // do início, bloco 2 = os 3 dias úteis seguintes (chaves internas
+    // seg_qua/qui_sab mantidas para o histórico antigo continuar legível).
+    const segIni = blocos.ini1;
+    const segFim = blocos.fim1;
+    const quiIni = blocos.ini2;
+    const quiFim = blocos.fim2;
     const registros = [];
     pessoas.forEach((p) => {
       (p.carnes_atribuidas || []).forEach((c) =>
@@ -274,7 +276,7 @@ export default function AtribuirCarnes({ pessoas: pessoasInit, carnes, onRefresh
       const antigos = historico.filter((h) => h.id && daSemana(h));
       await base44.entities.EscalaHistorico.bulkCreate(registros);
       for (const h of antigos) await base44.entities.EscalaHistorico.delete(h.id);
-      toast.success(antigos.length ? `Semana atualizada: ${registros.length} atribuições.` : `${registros.length} atribuições salvas no histórico!`);
+      toast.success(antigos.length ? `Blocos atualizados: ${registros.length} atribuições.` : `${registros.length} atribuições salvas no histórico!`);
       base44.entities.EscalaHistorico.list('-data_inicio').then(setHistorico).catch(() => setHistorico((prev) => [...registros, ...prev.filter((h) => !antigos.includes(h))]));
     } catch (err) {
       toast.error('Erro ao salvar histórico. Verifique se você tem permissão de admin.');
@@ -287,11 +289,7 @@ export default function AtribuirCarnes({ pessoas: pessoasInit, carnes, onRefresh
       const [y, m, day] = d.split('-');
       return `${day}/${m}/${y}`;
     };
-    const periodoLabel = dataInicio
-      ? dataFim
-        ? `Período: ${fmt(dataInicio)} a ${fmt(dataFim)}`
-        : `Período: ${fmt(dataInicio)}`
-      : '';
+    const periodoLabel = `Período: ${fmt(blocos.ini1)} a ${fmt(blocos.fim2)}`;
     const agora = new Date();
     const emissao = agora.toLocaleDateString('pt-BR') + ' ' + agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     const esc = (t) => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -356,9 +354,9 @@ tr.total td{background:#000;color:#fff;font-weight:700;font-size:.85em;border:1p
 </style>
 </head><body><div class="barra"><button onclick="window.print()">Imprimir</button><button class="sec" onclick="window.close()">Fechar</button></div><div id="pg">
 <div class="cab"><img src="${logo}" alt="" onerror="this.style.display='none'"><div class="tit"><h2>Escala Semanal de Produção</h2>${periodoLabel ? `<div class="per">${periodoLabel}</div>` : ''}</div><div class="emi">Emitido em<br>${emissao}</div></div>
-<table id="tb"><thead><tr><th>Peça</th><th>Seg – Qua · até 12h</th><th class="qtd">Qtd</th><th>Qua 13:30 – Sex</th><th class="qtd">Qtd</th></tr></thead><tbody>${corpo}<tr class="total"><td>TOTAL</td><td></td><td class="qtd">${totSeg}</td><td></td><td class="qtd">${totQui}</td></tr></tbody></table>
+<table id="tb"><thead><tr><th>Peça</th><th>${blocos.label1}</th><th class="qtd">Qtd</th><th>${blocos.label2}</th><th class="qtd">Qtd</th></tr></thead><tbody>${corpo}<tr class="total"><td>TOTAL</td><td></td><td class="qtd">${totSeg}</td><td></td><td class="qtd">${totQui}</td></tr></tbody></table>
 ${notas.trim() ? `<div class="notas"><b>Observações:</b> ${esc(notas.trim())}</div>` : ''}
-<div class="rodape"><span style="color:#c81e1e">A troca da escala é feita toda quarta-feira após o intervalo de almoço.</span><br>Esta escala está sujeita a alterações em decorrência da ausência de colaboradores.</div>
+<div class="rodape"><span style="color:#c81e1e">${AVISO_TROCA}</span><br>Esta escala está sujeita a alterações em decorrência da ausência de colaboradores.</div>
 </div>
 <script>
 function ajustar() {
@@ -405,26 +403,26 @@ setTimeout(iniciar, 1500);
   }
   return (
     <div className="space-y-3">
-      {/* Aviso da troca de escala (virada na quarta após o almoço) */}
+      {/* Aviso do rodízio de blocos de 3 dias úteis */}
       <div className="flex items-start gap-2 bg-red-600 border border-red-700 rounded-xl px-3 py-2.5 shadow-md">
         <Info className="w-5 h-5 text-white flex-shrink-0 mt-0.5" />
         <p className="text-sm font-bold text-white leading-relaxed">{AVISO_TROCA}</p>
       </div>
       {/* Salvar / Imprimir */}
       <div className="bg-muted/40 border border-border rounded-xl p-3 space-y-2">
-        <p className="text-xs font-semibold text-foreground/80 uppercase tracking-wide">Período da escala</p>
+        <p className="text-xs font-semibold text-foreground/80 uppercase tracking-wide">Blocos da escala (3 dias úteis cada)</p>
         <div className="flex flex-wrap gap-2 items-end">
           <div className="flex flex-col gap-1">
-            <label className="text-xs text-foreground/70">Data início</label>
+            <label className="text-xs text-foreground/70">Início do bloco 1</label>
             <Input
               type="date"
               value={dataInicio}
-              onChange={(e) => setDataInicio(e.target.value)}
+              onChange={(e) => trocarDataInicio(e.target.value)}
               className="w-36 h-8 text-sm"
             />
           </div>
           <div className="flex flex-col gap-1">
-            <label className="text-xs text-foreground/70">Data fim</label>
+            <label className="text-xs text-foreground/70">Fim do bloco 2</label>
             <Input
               type="date"
               value={dataFim}
@@ -489,12 +487,12 @@ setTimeout(iniciar, 1500);
             >
               <Copy className="w-3.5 h-3.5" />{' '}
               {ultimaSemana
-                ? `Copiar escala de ${fmtData(ultimaSemana)} a ${fmtData(somaDiasISO(ultimaSemana, 4))}`
+                ? `Copiar escala de ${fmtData(ultimaSemana)} a ${fmtData(ultimaSemana >= INICIO_RODIZIO ? blocosAPartir(ultimaSemana).fim2 : somaDiasISO(ultimaSemana, 4))}`
                 : 'Sem escala salva'}
             </button>
           </div>
           <p className="text-xs text-emerald-900/80">
-            Preenche a semana com a última escala salva no histórico, como ponto de partida. Nada é salvo até você
+            Preenche os blocos com a última escala salva no histórico, como ponto de partida. Nada é salvo até você
             aplicar. Nomes com o sinal de alerta repetem o corte da semana copiada (trava de {DIAS_BLOQUEIO} dias) —
             troque quem precisar antes de aplicar.
           </p>
@@ -581,8 +579,8 @@ setTimeout(iniciar, 1500);
                 <thead>
                   <tr className="bg-gray-100 text-xs uppercase tracking-wide">
                     <th className="text-left px-2 py-1.5">Peça</th>
-                    <th className="text-left px-2 py-1.5">Seg – Qua · até 12h</th>
-                    <th className="text-left px-2 py-1.5">Qua 13:30 – Sex</th>
+                    <th className="text-left px-2 py-1.5">{blocos.label1}</th>
+                    <th className="text-left px-2 py-1.5">{blocos.label2}</th>
                   </tr>
                 </thead>
                 <tbody>

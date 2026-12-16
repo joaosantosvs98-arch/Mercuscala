@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react';
 import { base44 } from '@/api/supabaseClient';
 import { Trash2, History, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-const TURNO_LABEL = { seg_qua: 'Seg – Qua · até 12h', qui_sab: 'Qua 13:30 – Sex' };
+import { INICIO_RODIZIO, adicionarDiasUteis, fmtDia } from '@/lib/blocos';
+const TURNO_LABEL_ANTIGO = { seg_qua: 'Seg – Qua · até 12h', qui_sab: 'Qua 13:30 – Sex' };
 
 export default function HistoricoEscala() {
   const [historico, setHistorico] = useState([]);
@@ -43,8 +44,14 @@ export default function HistoricoEscala() {
     dt.setUTCDate(dt.getUTCDate() - dow);
     return dt.toISOString().slice(0, 10);
   };
+  // No rodízio novo, o par de blocos é identificado pelo início do bloco 1
+  // (o bloco 2 começa 3 dias úteis depois e pode cair na semana seguinte).
+  const chaveGrupo = (h) => {
+    if (!h.data_inicio || h.data_inicio < INICIO_RODIZIO) return segundaDe(h.data_inicio);
+    return h.turno === 'qui_sab' ? adicionarDiasUteis(h.data_inicio, -3) : h.data_inicio;
+  };
   const grupos = filtrado.reduce((acc, h) => {
-    const key = segundaDe(h.data_inicio);
+    const key = chaveGrupo(h);
     if (!acc[key]) acc[key] = { data_inicio: h.data_inicio, data_fim: h.data_fim, items: [] };
     const g = acc[key];
     if (h.data_inicio < g.data_inicio) g.data_inicio = h.data_inicio;
@@ -91,7 +98,7 @@ export default function HistoricoEscala() {
       )}
 
       {Object.values(grupos).map((grupo) => {
-        const key = segundaDe(grupo.data_inicio);
+        const key = grupo.data_inicio;
         const titulo = grupo.data_fim ? `${fmt(grupo.data_inicio)} – ${fmt(grupo.data_fim)}` : fmt(grupo.data_inicio);
 
         // Group by turno inside the week
@@ -108,10 +115,15 @@ export default function HistoricoEscala() {
             </div>
 
             <div className="grid grid-cols-2 divide-x divide-border">
-              {['seg_qua', 'qui_sab'].map((turno) => (
+              {['seg_qua', 'qui_sab'].map((turno) => {
+                const itens = porTurno[turno];
+                const rotulo = itens.length && itens[0].data_inicio >= INICIO_RODIZIO
+                  ? `${fmtDia(itens.map((h) => h.data_inicio).sort()[0])} – ${fmtDia(itens.map((h) => h.data_fim || h.data_inicio).sort().at(-1))}`
+                  : TURNO_LABEL_ANTIGO[turno];
+                return (
                 <div key={turno} className="p-4">
                   <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
-                    {TURNO_LABEL[turno]}
+                    {rotulo}
                   </p>
                   {porTurno[turno].length === 0 ? (
                     <p className="text-xs text-muted-foreground">—</p>
@@ -135,7 +147,8 @@ export default function HistoricoEscala() {
                     </div>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         );

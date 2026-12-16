@@ -5,12 +5,17 @@ import { Input } from '@/components/ui/input';
 import { base44 } from '@/api/supabaseClient';
 import { toast } from 'sonner';
 import GraficoOcupacao from './GraficoOcupacao';
+import { AVISO_TROCA, blocosAPartir, hojeISO, inicioBlocoAtual } from '@/lib/blocos';
 
-const AVISO_TROCA = 'A troca da escala é feita toda quarta-feira após o intervalo de almoço.';
 export default function ResultadoFinal({ pessoas, carnes }) {
   const [visao, setVisao] = useState('pessoa');
-  const [dataInicio, setDataInicio] = useState('');
-  const [dataFim, setDataFim] = useState('');
+  const [dataInicio, setDataInicio] = useState(() => inicioBlocoAtual(hojeISO()));
+  const [dataFim, setDataFim] = useState(() => blocosAPartir(inicioBlocoAtual(hojeISO())).fim2);
+  const blocosDatas = blocosAPartir(dataInicio || inicioBlocoAtual(hojeISO()));
+  const trocarDataInicio = (valor) => {
+    setDataInicio(valor);
+    if (valor) setDataFim(blocosAPartir(valor).fim2);
+  };
   const [fontSize, setFontSize] = useState('grande');
   const [orientacao, setOrientacao] = useState('portrait');
   const [salvando, setSalvando] = useState(false);
@@ -20,19 +25,15 @@ export default function ResultadoFinal({ pessoas, carnes }) {
       return;
     }
     setSalvando(true);
-    const somaDias = (iso, n) => {
-      const [y, m, d] = iso.split('-').map(Number);
-      return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
-    };
-    // Regime 5x2, virada na quarta após o almoço: 1º bloco seg–qua até 12h
-    // (início a início+2); 2º bloco qua 13:30–sex (início+2 ao fim, sexta = início+4).
-    const fimSemana = dataFim && dataFim >= dataInicio ? dataFim : somaDias(dataInicio, 4);
-    const segFim = somaDias(dataInicio, 2) < fimSemana ? somaDias(dataInicio, 2) : fimSemana;
-    const quiIni = somaDias(dataInicio, 2) <= fimSemana ? somaDias(dataInicio, 2) : fimSemana;
+    // Blocos de 3 dias úteis: bloco 1 a partir do início, bloco 2 nos
+    // 3 dias úteis seguintes (chaves internas seg_qua/qui_sab mantidas).
+    const segFim = blocosDatas.fim1;
+    const quiIni = blocosDatas.ini2;
+    const fimSemana = blocosDatas.fim2;
     const registros = [];
     pessoas.forEach((p) => {
       (p.carnes_atribuidas || []).forEach((c) =>
-        registros.push({ pessoa_nome: p.nome, carne_nome: c, turno: 'seg_qua', data_inicio: dataInicio, data_fim: segFim }),
+        registros.push({ pessoa_nome: p.nome, carne_nome: c, turno: 'seg_qua', data_inicio: blocosDatas.ini1, data_fim: segFim }),
       );
       (p.carnes_atribuidas_quisa || []).forEach((c) =>
         registros.push({ pessoa_nome: p.nome, carne_nome: c, turno: 'qui_sab', data_inicio: quiIni, data_fim: fimSemana }),
@@ -45,11 +46,11 @@ export default function ResultadoFinal({ pessoas, carnes }) {
     }
     try {
       const antigos = (await base44.entities.EscalaHistorico.list('-data_inicio', 2000)).filter(
-        (h) => (h.turno === 'seg_qua' && h.data_inicio === dataInicio) || (h.turno === 'qui_sab' && (h.data_inicio === quiIni || h.data_inicio === dataInicio)),
+        (h) => (h.turno === 'seg_qua' && h.data_inicio === blocosDatas.ini1) || (h.turno === 'qui_sab' && (h.data_inicio === quiIni || h.data_inicio === blocosDatas.ini1)),
       );
       await base44.entities.EscalaHistorico.bulkCreate(registros);
       for (const h of antigos) await base44.entities.EscalaHistorico.delete(h.id);
-      toast.success(antigos.length ? `Semana atualizada: ${registros.length} atribuições.` : `${registros.length} atribuições salvas no histórico!`);
+      toast.success(antigos.length ? `Blocos atualizados: ${registros.length} atribuições.` : `${registros.length} atribuições salvas no histórico!`);
     } catch (err) {
       toast.error('Erro ao salvar histórico. Verifique se você tem permissão de admin.');
     }
@@ -60,12 +61,7 @@ export default function ResultadoFinal({ pessoas, carnes }) {
     const [y, m, day] = d.split('-');
     return `${day}/${m}`;
   };
-  const periodoLabel =
-    dataInicio && dataFim
-      ? `${formatDate(dataInicio)} a ${formatDate(dataFim)}`
-      : dataInicio
-        ? formatDate(dataInicio)
-        : '';
+  const periodoLabel = `${formatDate(blocosDatas.ini1)} a ${formatDate(blocosDatas.fim2)}`;
   const fontSizeMap = {
     pequeno: { body: 14, tag: 13, head: 22, th: 13, td: 15 },
     medio: { body: 20, tag: 18, head: 30, th: 16, td: 22 },
@@ -117,8 +113,8 @@ td.peca{width:1%;white-space:nowrap;font-weight:700}
 <div id="pg">
 <h2>Escala Semanal</h2>
 ${periodoHtml}
-<table id="tb"><thead><tr><th>Pe\u00e7a</th><th>Seg \u2013 Qua \u00b7 at\u00e9 12h</th><th>Qua 13:30 \u2013 Sex</th></tr></thead><tbody>${blocos}</tbody></table>
-<div class="rodape"><span style="color:#c81e1e">A troca da escala \u00e9 feita toda quarta-feira ap\u00f3s o intervalo de almo\u00e7o.</span><br>Esta escala est\u00e1 sujeita a altera\u00e7\u00f5es em decorr\u00eancia da aus\u00eancia de colaboradores.</div>
+<table id="tb"><thead><tr><th>Pe\u00e7a</th><th>${blocosDatas.label1}</th><th>${blocosDatas.label2}</th></tr></thead><tbody>${blocos}</tbody></table>
+<div class="rodape"><span style="color:#c81e1e">${AVISO_TROCA}</span><br>Esta escala est\u00e1 sujeita a altera\u00e7\u00f5es em decorr\u00eancia da aus\u00eancia de colaboradores.</div>
 </div>
 <script>
 window.onload = function() {
@@ -150,10 +146,10 @@ setTimeout(function(){ window.print(); }, 400);
     const linhas = [['Pessoa', 'Peça', 'Turno', 'Data Início', 'Data Fim']];
     pessoas.forEach((p) => {
       (p.carnes_atribuidas || []).forEach((c) =>
-        linhas.push([p.nome, c, 'Seg – Qua · até 12h', dataInicio || '', dataFim || '']),
+        linhas.push([p.nome, c, blocosDatas.label1, blocosDatas.ini1, blocosDatas.fim1]),
       );
       (p.carnes_atribuidas_quisa || []).forEach((c) =>
-        linhas.push([p.nome, c, 'Qua 13:30 – Sex', dataInicio || '', dataFim || '']),
+        linhas.push([p.nome, c, blocosDatas.label2, blocosDatas.ini2, blocosDatas.fim2]),
       );
     });
     if (linhas.length === 1) {
@@ -191,7 +187,7 @@ setTimeout(function(){ window.print(); }, 400);
   }
   return (
     <div className="space-y-6">
-      {/* Aviso da troca de escala (virada na quarta após o almoço) */}
+      {/* Aviso do rodízio de blocos de 3 dias úteis */}
       <div className="flex items-start gap-2 bg-red-600 border border-red-700 rounded-xl px-3 py-2.5 shadow-md">
         <Info className="w-5 h-5 text-white flex-shrink-0 mt-0.5" />
         <p className="text-sm font-bold text-white leading-relaxed">{AVISO_TROCA}</p>
@@ -222,16 +218,16 @@ setTimeout(function(){ window.print(); }, 400);
           <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Configurar impressão</p>
           <div className="flex flex-wrap gap-3 items-end">
             <div className="flex flex-col gap-1">
-              <label className="text-xs text-muted-foreground">Data início</label>
+              <label className="text-xs text-muted-foreground">Início do bloco 1</label>
               <Input
                 type="date"
                 value={dataInicio}
-                onChange={(e) => setDataInicio(e.target.value)}
+                onChange={(e) => trocarDataInicio(e.target.value)}
                 className="w-38 h-8 text-sm"
               />
             </div>
             <div className="flex flex-col gap-1">
-              <label className="text-xs text-muted-foreground">Data fim</label>
+              <label className="text-xs text-muted-foreground">Fim do bloco 2</label>
               <Input
                 type="date"
                 value={dataFim}
@@ -286,7 +282,7 @@ setTimeout(function(){ window.print(); }, 400);
         </div>
       </div>
       {/* Gráfico de ocupação por turno */}
-      <GraficoOcupacao pessoas={pessoas} />
+      <GraficoOcupacao pessoas={pessoas} label1={blocosDatas.label1} label2={blocosDatas.label2} />
       {/* Toggle de visão */}
       <div className="flex gap-2 bg-muted p-1 rounded-xl">
         <button
@@ -328,8 +324,8 @@ setTimeout(function(){ window.print(); }, 400);
               </div>
               <div className="grid grid-cols-2 divide-x divide-border">
                 {[
-                  { label: 'Seg – Qua · até 12h', list: carne.pessoasSeg },
-                  { label: 'Qua 13:30 – Sex', list: carne.pessoasQui },
+                  { label: blocosDatas.label1, list: carne.pessoasSeg },
+                  { label: blocosDatas.label2, list: carne.pessoasQui },
                 ].map(({ label, list }) => (
                   <div key={label} className="p-4">
                     <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">{label}</p>

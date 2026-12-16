@@ -1,7 +1,12 @@
 import { useState, useEffect } from 'react';
 import { base44 } from '@/api/supabaseClient';
 import { Search, Printer, FileText } from 'lucide-react';
-const TURNO_LABEL = { seg_qua: 'Seg – Qua · até 12h', qui_sab: 'Qua 13:30 – Sex' };
+import { INICIO_RODIZIO, fmtDia } from '@/lib/blocos';
+const TURNO_LABEL_ANTIGO = { seg_qua: 'Seg – Qua · até 12h', qui_sab: 'Qua 13:30 – Sex' };
+const rotuloTurno = (r) =>
+  r.data_inicio && r.data_inicio >= INICIO_RODIZIO
+    ? `${fmtDia(r.data_inicio)} – ${fmtDia(r.data_fim || r.data_inicio)}`
+    : TURNO_LABEL_ANTIGO[r.turno] || r.turno;
 export default function RelatorioFuncionario() {
   const [registros, setRegistros] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -39,7 +44,7 @@ export default function RelatorioFuncionario() {
       .map(
         (r) => `<tr>
   <td style="padding:5px 8px;border-bottom:1px solid #eee;white-space:nowrap">${fmt(r.data_inicio)}</td>
-  <td style="padding:5px 8px;border-bottom:1px solid #eee;white-space:nowrap">${TURNO_LABEL[r.turno] || r.turno || ''}</td>
+  <td style="padding:5px 8px;border-bottom:1px solid #eee;white-space:nowrap">${rotuloTurno(r) || r.turno || ''}</td>
   <td style="padding:5px 8px;border-bottom:1px solid #eee;font-weight:600">${r.pessoa_nome || ''}</td>
   <td style="padding:5px 8px;border-bottom:1px solid #eee">${r.carne_nome || ''}</td>
   </tr>`,
@@ -130,7 +135,7 @@ export default function RelatorioFuncionario() {
                   <tr key={r.id} className="border-t border-border">
                     <td className="px-4 py-2.5 whitespace-nowrap">{fmt(r.data_inicio)}</td>
                     <td className="px-4 py-2.5 text-muted-foreground whitespace-nowrap">
-                      {TURNO_LABEL[r.turno] || r.turno || '—'}
+                      {rotuloTurno(r) || r.turno || '—'}
                     </td>
                     <td className="px-4 py-2.5 font-medium">{r.pessoa_nome}</td>
                     <td className="px-4 py-2.5">{r.carne_nome}</td>
