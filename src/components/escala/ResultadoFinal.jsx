@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Printer, Users, Beef, Save, FileSpreadsheet, Info } from 'lucide-react';
+import { Printer, Users, Beef, Save, FileSpreadsheet, Info, FileDown } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { base44 } from '@/api/supabaseClient';
 import { toast } from 'sonner';
@@ -68,7 +68,7 @@ export default function ResultadoFinal({ pessoas, carnes }) {
     grande: { body: 30, tag: 26, head: 44, th: 22, td: 30 },
   };
   const fs = fontSizeMap[fontSize];
-  const imprimir = () => {
+  const montarFolha = () => {
     const B = fs.td;
     const em = (px) => (px / B).toFixed(3) + 'em';
     const makeTags = (list, cor) =>
@@ -138,9 +138,68 @@ setTimeout(function(){ window.print(); }, 400);
 };
 <\/script>
 </body></html>`;
+    return { html, pageW, pageH };
+  };
+  const imprimir = () => {
+    const { html } = montarFolha();
     const w = window.open('', '_blank');
     w.document.write(html);
     w.document.close();
+  };
+  const [pdfPronto, setPdfPronto] = useState(null);
+  const [gerandoPdf, setGerandoPdf] = useState(false);
+  const enviarPdf = async () => {
+    try {
+      if (pdfPronto) {
+        await navigator.share({ title: 'Escala Semanal', text: `Escala Semanal ${periodoLabel}`, files: [pdfPronto] });
+        setPdfPronto(null);
+        return;
+      }
+      setGerandoPdf(true);
+      const { html, pageW, pageH } = montarFolha();
+      const corpo = html.split('<body>')[1].split('<script>')[0];
+      const estilo = html.split('<style>')[1].split('</style>')[0];
+      const palco = document.createElement('div');
+      palco.style.cssText = 'position:fixed;left:-10000px;top:0;background:#fff';
+      palco.innerHTML = `<style>${estilo}</style>${corpo}`;
+      document.body.appendChild(palco);
+      const mm = 96 / 25.4;
+      const pg = palco.querySelector('#pg');
+      const tb = palco.querySelector('#tb');
+      const H = (pageH - 16 - 3) * mm;
+      const W = pg.clientWidth;
+      const cabe = (sz) => { pg.style.fontSize = sz + 'px'; pg.style.height = 'auto'; return pg.scrollHeight <= H && tb.offsetWidth <= W + 1; };
+      let lo = 5, hi = 80;
+      for (let i = 0; i < 18; i++) { const m = (lo + hi) / 2; if (cabe(m)) lo = m; else hi = m; }
+      cabe(lo); pg.style.height = H + 'px';
+      const resto = H - pg.scrollHeight;
+      if (resto > 0) tb.style.height = (tb.offsetHeight + resto) + 'px';
+      const carregar = (src) => new Promise((ok, erro) => { const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = erro; document.head.appendChild(el); });
+      if (!window.html2canvas) await carregar('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');
+      if (!window.jspdf) await carregar('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+      const canvas = await window.html2canvas(pg, { scale: 2, backgroundColor: '#ffffff' });
+      palco.remove();
+      const pdf = new window.jspdf.jsPDF({ orientation: orientacao, unit: 'mm', format: 'a4' });
+      pdf.addImage(canvas.toDataURL('image/jpeg', 0.9), 'JPEG', 8, 8, pageW - 16, pageH - 16);
+      const nome = `escala_${dataInicio || 'atual'}.pdf`;
+      const arquivo = new File([pdf.output('blob')], nome, { type: 'application/pdf' });
+      if (navigator.canShare && navigator.canShare({ files: [arquivo] })) {
+        try {
+          await navigator.share({ title: 'Escala Semanal', text: `Escala Semanal ${periodoLabel}`, files: [arquivo] });
+        } catch (e) {
+          if (e?.name === 'AbortError') return;
+          setPdfPronto(arquivo);
+          toast.success('PDF pronto! Toque de novo em Enviar PDF.');
+        }
+      } else {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(arquivo); a.download = nome; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        toast.success('PDF baixado! Anexe no WhatsApp.');
+      }
+    } catch (e) {
+      if (e?.name !== 'AbortError') toast.error('Não consegui gerar o PDF: ' + e.message);
+    } finally { setGerandoPdf(false); }
   };
   const exportarCSV = () => {
     const linhas = [['Pessoa', 'Peça', 'Turno', 'Data Início', 'Data Fim']];
@@ -207,6 +266,9 @@ setTimeout(function(){ window.print(); }, 400);
             </Button>
             <Button variant="outline" size="sm" onClick={exportarCSV}>
               <FileSpreadsheet className="w-4 h-4 mr-2" /> CSV
+            </Button>
+            <Button variant="outline" size="sm" onClick={enviarPdf} disabled={gerandoPdf}>
+              <FileDown className="w-4 h-4 mr-2" /> {gerandoPdf ? 'Gerando...' : pdfPronto ? 'PDF pronto — enviar' : 'Enviar PDF'}
             </Button>
             <Button variant="outline" size="sm" onClick={imprimir}>
               <Printer className="w-4 h-4 mr-2" /> Imprimir
