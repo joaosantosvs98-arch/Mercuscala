@@ -73,7 +73,7 @@ function AppLayoutInner() {
       <main
         ref={mainRef}
         className="flex-1 overflow-y-auto relative"
-        style={{ paddingBottom: 'calc(56px + env(safe-area-inset-bottom))' }}
+        style={{ paddingBottom: 'calc(92px + env(safe-area-inset-bottom))' }}
       >
         <AnimatePresence mode="wait" initial={false}>
           <motion.div

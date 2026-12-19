@@ -20,7 +20,7 @@ export default function TopBar() {
   const isRoot = ROOT_ROUTES.has(pathname);
 
   return (
-    <div className="sticky top-0 z-40 bg-card border-b border-border" style={{ paddingTop: 'env(safe-area-inset-top)' }}>
+    <div className="sticky top-0 z-40 vidro border-x-0 border-t-0" style={{ paddingTop: 'env(safe-area-inset-top)' }}>
       <div className="max-w-3xl mx-auto px-4 flex items-center gap-2 h-14">
         {!isRoot ? (
           <button
