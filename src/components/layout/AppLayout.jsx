@@ -61,6 +61,13 @@ function AppLayoutInner() {
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
+      <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true">
+        <filter id="vidro-refracao" x="-5%" y="-5%" width="110%" height="110%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.008 0.012" numOctaves="2" seed="7" result="ruido" />
+          <feGaussianBlur in="ruido" stdDeviation="2" result="suave" />
+          <feDisplacementMap in="SourceGraphic" in2="suave" scale="26" xChannelSelector="R" yChannelSelector="G" />
+        </filter>
+      </svg>
       <TopBar />
       {pullProgress > 0 && (
         <div className="flex justify-center items-center overflow-hidden transition-all" style={{ height: `${pullProgress * 40}px` }}>
