@@ -6,7 +6,7 @@ import { useState, useEffect } from 'react';
 import { base44 } from '@/api/supabaseClient';
 import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
-import { AlertTriangle, Check, Copy, Info, Printer, Save, Sparkles, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Info, FileDown, Printer, Save, Sparkles, Trash2, X } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
 import { AVISO_TROCA, INICIO_RODIZIO, blocosAPartir, hojeISO, inicioBlocoAtual } from '@/lib/blocos';
 
@@ -283,7 +283,7 @@ export default function AtribuirCarnes({ pessoas: pessoasInit, carnes, onRefresh
     }
     setSalvando(false);
   };
-  const imprimir = () => {
+  const montarFolha = () => {
     const fmt = (d) => {
       if (!d) return '';
       const [y, m, day] = d.split('-');
@@ -381,6 +381,10 @@ window.onload = iniciar;
 if (document.readyState === 'complete') setTimeout(iniciar, 50);
 setTimeout(iniciar, 1500);
 <\/script></body></html>`;
+    return { html, pageW, pageH, periodoLabel };
+  };
+  const imprimir = () => {
+    const { html } = montarFolha();
     const iosDev = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     if (iosDev) {
       // No iPhone (app na tela inicial) a janela interna não imprime: abre a escala no Safari.
@@ -391,6 +395,62 @@ setTimeout(iniciar, 1500);
     const w = window.open('', '_blank');
     w.document.write(html);
     w.document.close();
+  };
+  const [pdfPronto, setPdfPronto] = useState(null);
+  const [gerandoPdf, setGerandoPdf] = useState(false);
+  const enviarPdf = async () => {
+    try {
+      if (pdfPronto) {
+        await navigator.share({ title: 'Escala Semanal de Produção', files: [pdfPronto] });
+        setPdfPronto(null);
+        return;
+      }
+      setGerandoPdf(true);
+      const { html, pageW, pageH } = montarFolha();
+      const corpo = html.split('<div id="pg">')[1].split('<script>')[0];
+      const estilo = html.split('<style>')[1].split('</style>')[0];
+      const palco = document.createElement('div');
+      palco.style.cssText = 'position:fixed;left:-10000px;top:0;background:#fff';
+      palco.innerHTML = `<style>${estilo}</style><div id="pg">${corpo}`;
+      document.body.appendChild(palco);
+      const img = palco.querySelector('.cab img');
+      if (img) await Promise.race([new Promise((r) => { img.onload = r; img.onerror = r; }), new Promise((r) => setTimeout(r, 3000))]);
+      const mm = 96 / 25.4;
+      const pg = palco.querySelector('#pg');
+      const tb = palco.querySelector('#tb');
+      const H = (pageH - 16 - 10) * mm;
+      const W = pg.clientWidth;
+      const cabe = (sz) => { pg.style.fontSize = sz + 'px'; pg.style.height = 'auto'; return pg.scrollHeight <= H && tb.offsetWidth <= W + 1; };
+      let lo = 5, hi = 60;
+      for (let i = 0; i < 18; i++) { const m = (lo + hi) / 2; if (cabe(m)) lo = m; else hi = m; }
+      cabe(lo); pg.style.height = H + 'px';
+      const resto = H - pg.scrollHeight;
+      if (resto > 0) tb.style.height = (tb.offsetHeight + resto * 0.85) + 'px';
+      const carregar = (src) => new Promise((ok, erro) => { const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = erro; document.head.appendChild(el); });
+      if (!window.html2canvas) await carregar('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');
+      if (!window.jspdf) await carregar('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+      const canvas = await window.html2canvas(pg, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
+      palco.remove();
+      const pdf = new window.jspdf.jsPDF({ orientation: orientacao, unit: 'mm', format: 'a4' });
+      pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 8, 8, pageW - 16, pageH - 16);
+      const nome = `escala_${dataInicio || 'atual'}.pdf`;
+      const arquivo = new File([pdf.output('blob')], nome, { type: 'application/pdf' });
+      if (navigator.canShare && navigator.canShare({ files: [arquivo] })) {
+        try { await navigator.share({ title: 'Escala Semanal de Produção', files: [arquivo] }); }
+        catch (e) {
+          if (e?.name === 'AbortError') return;
+          setPdfPronto(arquivo);
+          toast.success('PDF pronto! Toque de novo em Enviar PDF.');
+        }
+      } else {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(arquivo); a.download = nome; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        toast.success('PDF baixado! Anexe no WhatsApp.');
+      }
+    } catch (e) {
+      if (e?.name !== 'AbortError') toast.error('Não consegui gerar o PDF: ' + e.message);
+    } finally { setGerandoPdf(false); }
   };
   if (pessoasInit.length === 0 || carnes.length === 0) {
     return (
@@ -454,6 +514,13 @@ setTimeout(iniciar, 1500);
               </button>
             </div>
           </div>
+          <button
+            onClick={enviarPdf}
+            disabled={gerandoPdf}
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border border-border bg-background text-foreground rounded-xl hover:bg-muted transition-colors disabled:opacity-50"
+          >
+            <FileDown className="w-3.5 h-3.5" /> {gerandoPdf ? 'Gerando...' : pdfPronto ? 'PDF pronto — enviar' : 'Enviar PDF'}
+          </button>
           <button
             onClick={imprimir}
             className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border border-border bg-background text-foreground rounded-xl hover:bg-muted transition-colors"
