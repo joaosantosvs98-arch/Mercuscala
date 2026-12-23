@@ -22,6 +22,8 @@ export default function AtribuirCarnes({ pessoas: pessoasInit, carnes, onRefresh
   const [dataFim, setDataFim] = useState(() => blocosAPartir(inicioBlocoAtual(hojeISO())).fim2);
   const [salvando, setSalvando] = useState(false);
   const [orientacao, setOrientacao] = useState('landscape');
+  // Tema de Natal na folha impressa/PDF: ligado em dezembro, desligável.
+  const [temaNatal, setTemaNatal] = useState(() => new Date().getMonth() === 11);
   const [notas, setNotas] = useState('');
   // Rascunho gerado pela IA: { seg_qua: {nome: [carnes]}, qui_sab: {...} }. Fica só na tela até "Aplicar".
   const [rascunho, setRascunho] = useState(null);
@@ -351,12 +353,26 @@ tr.total td{background:#000;color:#fff;font-weight:700;font-size:.85em;border:1p
 .notas{margin-top:.5em;padding:.3em .5em;border:1px solid #999;font-size:.75em;white-space:pre-wrap}
 .ass{display:flex;gap:3em;margin-top:auto;padding-top:2.2em}
 .rodape{margin-top:auto;padding-top:.35em;break-inside:avoid;border-top:1.5px solid #000;text-align:center;font-size:.85em;font-weight:700}
+${temaNatal ? `
+.cab{border:2px solid #14532d;background:linear-gradient(180deg,#fef2f2,#fff 55%);border-radius:.5em}
+.cab h2{color:#991b1b}
+.cab .per{color:#14532d}
+.feliz-natal{font-size:1em;font-weight:800;color:#14532d;letter-spacing:.06em;margin-top:.1em}
+.guirlanda{display:flex;justify-content:space-between;padding:0 .4em;margin-bottom:.25em}
+.guirlanda i{width:.55em;height:.55em;border-radius:50%;display:block}
+th{background:#14532d;border-color:#14532d}
+tr.grupo td{background:#fee2e2;border-color:#991b1b;color:#991b1b}
+tr.zebra td{background:#f0fdf4}
+tr.total td{background:#991b1b;border-color:#991b1b}
+.rodape{border-top:2px solid #14532d}
+` : ''}
 </style>
 </head><body><div class="barra"><button onclick="window.print()">Imprimir</button><button class="sec" onclick="window.close()">Fechar</button></div><div id="pg">
-<div class="cab"><img src="${logo}" alt="" onerror="this.style.display='none'"><div class="tit"><h2>Escala Semanal de Produção</h2>${periodoLabel ? `<div class="per">${periodoLabel}</div>` : ''}</div><div class="emi">Emitido em<br>${emissao}</div></div>
+${temaNatal ? `<div class="guirlanda">${Array.from({length:24},(_,i)=>`<i style="background:${['#c81e1e','#15803d','#d97706'][i%3]}"></i>`).join('')}</div>` : ''}
+<div class="cab"><img src="${logo}" alt="" onerror="this.style.display='none'"><div class="tit"><h2>Escala Semanal de Produção</h2>${periodoLabel ? `<div class="per">${periodoLabel}</div>` : ''}${temaNatal ? '<div class="feliz-natal">🎄 Feliz Natal! 🎅</div>' : ''}</div><div class="emi">Emitido em<br>${emissao}</div></div>
 <table id="tb"><thead><tr><th>Peça</th><th>${blocos.label1}</th><th class="qtd">Qtd</th><th>${blocos.label2}</th><th class="qtd">Qtd</th></tr></thead><tbody>${corpo}<tr class="total"><td>TOTAL</td><td></td><td class="qtd">${totSeg}</td><td></td><td class="qtd">${totQui}</td></tr></tbody></table>
 ${notas.trim() ? `<div class="notas"><b>Observações:</b> ${esc(notas.trim())}</div>` : ''}
-<div class="rodape"><span style="color:#c81e1e">${AVISO_TROCA}</span><br>Esta escala está sujeita a alterações em decorrência da ausência de colaboradores.</div>
+<div class="rodape"><span style="color:#c81e1e">${AVISO_TROCA}</span><br>Esta escala está sujeita a alterações em decorrência da ausência de colaboradores.${temaNatal ? '<br><span style="color:#14532d">🎄 Feliz Natal e boas festas a toda a equipe! 🎁</span>' : ''}</div>
 </div>
 <script>
 function ajustar() {
@@ -514,6 +530,12 @@ setTimeout(iniciar, 1500);
               </button>
             </div>
           </div>
+          <button
+            onClick={() => setTemaNatal((v) => !v)}
+            className={`flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border rounded-xl transition-colors ${temaNatal ? 'bg-red-700 text-white border-red-700' : 'border-border bg-background text-foreground hover:bg-muted'}`}
+          >
+            🎄 Tema Natal {temaNatal ? 'ligado' : 'desligado'}
+          </button>
           <button
             onClick={enviarPdf}
             disabled={gerandoPdf}
