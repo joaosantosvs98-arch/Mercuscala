@@ -22,8 +22,16 @@ export default function AtribuirCarnes({ pessoas: pessoasInit, carnes, onRefresh
   const [dataFim, setDataFim] = useState(() => blocosAPartir(inicioBlocoAtual(hojeISO())).fim2);
   const [salvando, setSalvando] = useState(false);
   const [orientacao, setOrientacao] = useState('landscape');
-  // Tema de Natal na folha impressa/PDF: ligado em dezembro, desligável.
-  const [temaNatal, setTemaNatal] = useState(() => new Date().getMonth() === 11);
+  // Tema festivo na folha impressa/PDF: Natal em dezembro, Ano Novo
+  // a partir do dia 26, e normal fora da época. Trocável no botão.
+  const [temaFolha, setTemaFolha] = useState(() => {
+    const agora = new Date();
+    if (agora.getMonth() === 11) return agora.getDate() >= 26 ? 'ano-novo' : 'natal';
+    if (agora.getMonth() === 0 && agora.getDate() <= 2) return 'ano-novo';
+    return 'normal';
+  });
+  const temaNatal = temaFolha === 'natal';
+  const temaAnoNovo = temaFolha === 'ano-novo';
   const [notas, setNotas] = useState('');
   // Rascunho gerado pela IA: { seg_qua: {nome: [carnes]}, qui_sab: {...} }. Fica só na tela até "Aplicar".
   const [rascunho, setRascunho] = useState(null);
@@ -353,6 +361,19 @@ tr.total td{background:#000;color:#fff;font-weight:700;font-size:.85em;border:1p
 .notas{margin-top:.5em;padding:.3em .5em;border:1px solid #999;font-size:.75em;white-space:pre-wrap}
 .ass{display:flex;gap:3em;margin-top:auto;padding-top:2.2em}
 .rodape{margin-top:auto;padding-top:.35em;break-inside:avoid;border-top:1.5px solid #000;text-align:center;font-size:.85em;font-weight:700}
+${temaAnoNovo ? `
+.cab{border:2px solid #1e3a8a;background:linear-gradient(180deg,#eff6ff,#fff 55%);border-radius:.5em}
+.cab h2{color:#1e3a8a}
+.cab .per{color:#b45309}
+.feliz-natal{font-size:1em;font-weight:800;color:#b45309;letter-spacing:.06em;margin-top:.1em}
+.guirlanda{display:flex;justify-content:space-between;padding:0 .4em;margin-bottom:.25em}
+.guirlanda i{width:.55em;height:.55em;border-radius:50%;display:block}
+th{background:#1e3a8a;border-color:#1e3a8a}
+tr.grupo td{background:#fef3c7;border-color:#b45309;color:#92400e}
+tr.zebra td{background:#eff6ff}
+tr.total td{background:#b45309;border-color:#b45309}
+.rodape{border-top:2px solid #1e3a8a}
+` : ''}
 ${temaNatal ? `
 .cab{border:2px solid #14532d;background:linear-gradient(180deg,#fef2f2,#fff 55%);border-radius:.5em}
 .cab h2{color:#991b1b}
@@ -368,11 +389,11 @@ tr.total td{background:#991b1b;border-color:#991b1b}
 ` : ''}
 </style>
 </head><body><div class="barra"><button onclick="window.print()">Imprimir</button><button class="sec" onclick="window.close()">Fechar</button></div><div id="pg">
-${temaNatal ? `<div class="guirlanda">${Array.from({length:24},(_,i)=>`<i style="background:${['#c81e1e','#15803d','#d97706'][i%3]}"></i>`).join('')}</div>` : ''}
-<div class="cab"><img src="${logo}" alt="" onerror="this.style.display='none'"><div class="tit"><h2>Escala Semanal de Produção</h2>${periodoLabel ? `<div class="per">${periodoLabel}</div>` : ''}${temaNatal ? '<div class="feliz-natal">🎄 Feliz Natal! 🎅</div>' : ''}</div><div class="emi">Emitido em<br>${emissao}</div></div>
+${temaFolha !== 'normal' ? `<div class="guirlanda">${Array.from({length:24},(_,i)=>`<i style="background:${(temaAnoNovo ? ['#d97706','#1d4ed8','#eab308'] : ['#c81e1e','#15803d','#d97706'])[i%3]}"></i>`).join('')}</div>` : ''}
+<div class="cab"><img src="${logo}" alt="" onerror="this.style.display='none'"><div class="tit"><h2>Escala Semanal de Produção</h2>${periodoLabel ? `<div class="per">${periodoLabel}</div>` : ''}${temaNatal ? '<div class="feliz-natal">🎄 Feliz Natal! 🎅</div>' : temaAnoNovo ? '<div class="feliz-natal">🎆 Feliz Ano Novo! ✨</div>' : ''}</div><div class="emi">Emitido em<br>${emissao}</div></div>
 <table id="tb"><thead><tr><th>Peça</th><th>${blocos.label1}</th><th class="qtd">Qtd</th><th>${blocos.label2}</th><th class="qtd">Qtd</th></tr></thead><tbody>${corpo}<tr class="total"><td>TOTAL</td><td></td><td class="qtd">${totSeg}</td><td></td><td class="qtd">${totQui}</td></tr></tbody></table>
 ${notas.trim() ? `<div class="notas"><b>Observações:</b> ${esc(notas.trim())}</div>` : ''}
-<div class="rodape"><span style="color:#c81e1e">${AVISO_TROCA}</span><br>Esta escala está sujeita a alterações em decorrência da ausência de colaboradores.${temaNatal ? '<br><span style="color:#14532d">🎄 Feliz Natal e boas festas a toda a equipe! 🎁</span>' : ''}</div>
+<div class="rodape"><span style="color:#c81e1e">${AVISO_TROCA}</span><br>Esta escala está sujeita a alterações em decorrência da ausência de colaboradores.${temaNatal ? '<br><span style="color:#14532d">🎄 Feliz Natal e boas festas a toda a equipe! 🎁</span>' : temaAnoNovo ? '<br><span style="color:#1e3a8a">🎆 Feliz Ano Novo! Que 2027 traga saúde e boas conquistas a toda a equipe! ✨</span>' : ''}</div>
 </div>
 <script>
 function ajustar() {
@@ -531,10 +552,10 @@ setTimeout(iniciar, 1500);
             </div>
           </div>
           <button
-            onClick={() => setTemaNatal((v) => !v)}
-            className={`flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border rounded-xl transition-colors ${temaNatal ? 'bg-red-700 text-white border-red-700' : 'border-border bg-background text-foreground hover:bg-muted'}`}
+            onClick={() => setTemaFolha((v) => (v === 'natal' ? 'ano-novo' : v === 'ano-novo' ? 'normal' : 'natal'))}
+            className={`flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border rounded-xl transition-colors ${temaNatal ? 'bg-red-700 text-white border-red-700' : temaAnoNovo ? 'bg-blue-900 text-white border-blue-900' : 'border-border bg-background text-foreground hover:bg-muted'}`}
           >
-            🎄 Tema Natal {temaNatal ? 'ligado' : 'desligado'}
+            {temaNatal ? '🎄 Tema Natal' : temaAnoNovo ? '🎆 Tema Ano Novo' : 'Tema normal'}
           </button>
           <button
             onClick={enviarPdf}
