@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { base44 } from '@/api/supabaseClient';
 import { Search, Printer, FileText } from 'lucide-react';
 import { INICIO_RODIZIO, fmtDia } from '@/lib/blocos';
+import { contarPorPessoaMes } from '@/lib/sugestao';
 const TURNO_LABEL_ANTIGO = { seg_qua: 'Seg – Qua · até 12h', qui_sab: 'Qua 13:30 – Sex' };
 const rotuloTurno = (r) =>
   r.data_inicio && r.data_inicio >= INICIO_RODIZIO
@@ -11,6 +12,11 @@ export default function RelatorioFuncionario() {
   const [registros, setRegistros] = useState([]);
   const [loading, setLoading] = useState(true);
   const [termoBusca, setTermoBusca] = useState('');
+  const [mes, setMes] = useState(() => {
+    const agora = new Date();
+    return `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, '0')}`;
+  });
+  const [ordem, setOrdem] = useState('total'); // 'total' | 'nome'
   useEffect(() => {
     base44.entities.EscalaHistorico.list('-data_inicio', 2000)
       .then((data) => setRegistros(data))
@@ -66,6 +72,14 @@ export default function RelatorioFuncionario() {
       } catch (e) {}
     }, 500);
   };
+  const porPessoa = contarPorPessoaMes(registros, mes);
+  const porPessoaOrdenado =
+    ordem === 'nome' ? [...porPessoa].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')) : porPessoa;
+  const nomeMes = (() => {
+    const [y, m] = (mes || '').split('-').map(Number);
+    if (!y || !m) return '';
+    return new Date(y, m - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+  })();
   if (loading) return <div className="text-center py-10 text-muted-foreground text-sm">Carregando...</div>;
   return (
     <div className="space-y-4">
@@ -97,6 +111,56 @@ export default function RelatorioFuncionario() {
         <p className="text-xs text-muted-foreground">
           {ordenados.length} de {registros.length} registros do histórico
         </p>
+      </div>
+      {/* Cortes por pessoa no mês */}
+      <div className="bg-card border border-border rounded-2xl overflow-hidden">
+        <div className="px-4 py-3 bg-muted/40 border-b border-border space-y-2">
+          <div className="flex flex-wrap items-center gap-2 justify-between">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+              Cortes por pessoa no mês
+            </span>
+            <input
+              type="month"
+              value={mes}
+              onChange={(e) => setMes(e.target.value)}
+              className="h-9 px-2 text-sm border border-border rounded-lg bg-background text-foreground"
+            />
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs text-muted-foreground">Ordenar:</span>
+            {[['total', 'Maior total'], ['nome', 'Nome']].map(([v, rot]) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setOrdem(v)}
+                className={`px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${ordem === v ? 'bg-primary text-primary-foreground border-primary' : 'bg-background text-foreground border-border hover:bg-muted'}`}
+              >
+                {rot}
+              </button>
+            ))}
+          </div>
+        </div>
+        {porPessoaOrdenado.length === 0 ? (
+          <p className="p-8 text-center text-muted-foreground text-sm">
+            Nenhuma escala salva em {nomeMes || 'esse mês'}.
+          </p>
+        ) : (
+          <ul className="divide-y divide-border">
+            {porPessoaOrdenado.map((p) => (
+              <li key={p.nome} className="px-4 py-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-sm">{p.nome}</span>
+                  <span className="text-xs font-semibold bg-muted px-2 py-0.5 rounded-full whitespace-nowrap">
+                    {p.total} {p.total === 1 ? 'vez' : 'vezes'}
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {p.cortes.map((c) => `${c.carne} ×${c.qtd}`).join(' · ')}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
       {/* Relatório */}
       <div className="bg-card border border-border rounded-2xl overflow-hidden">

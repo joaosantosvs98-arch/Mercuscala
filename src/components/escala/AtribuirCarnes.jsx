@@ -6,9 +6,10 @@ import { useState, useEffect } from 'react';
 import { base44 } from '@/api/supabaseClient';
 import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
-import { AlertTriangle, Check, Copy, Info, FileDown, Printer, Save, Sparkles, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Info, FileDown, ListChecks, Printer, Save, Sparkles, Trash2, X } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
 import { AVISO_TROCA, INICIO_RODIZIO, blocosAPartir, hojeISO, inicioBlocoAtual } from '@/lib/blocos';
+import { sugerirProximoBloco } from '@/lib/sugestao';
 
 const DIAS_TRAVA_PADRAO = 20;
 
@@ -35,7 +36,9 @@ export default function AtribuirCarnes({ pessoas: pessoasInit, carnes, onRefresh
   const [notas, setNotas] = useState('');
   // Rascunho gerado pela IA: { seg_qua: {nome: [carnes]}, qui_sab: {...} }. Fica só na tela até "Aplicar".
   const [rascunho, setRascunho] = useState(null);
-  const [rascunhoOrigem, setRascunhoOrigem] = useState(null); // 'ia' | 'copia'
+  const [rascunhoOrigem, setRascunhoOrigem] = useState(null); // 'ia' | 'copia' | 'sugestao'
+  const [semSugestao, setSemSugestao] = useState([]); // cortes sem pessoa elegível na sugestão
+  const [incompatibilidades, setIncompatibilidades] = useState([]);
   const [iaInfo, setIaInfo] = useState(null); // { justificativas, avisos, violacoes, modelo }
   const [gerando, setGerando] = useState(false);
   const [ia, setIa] = useState(() => { try { return localStorage.getItem('mercuescala_ia') || 'auto'; } catch { return 'auto'; } });
@@ -57,6 +60,7 @@ export default function AtribuirCarnes({ pessoas: pessoasInit, carnes, onRefresh
   const [DIAS_BLOQUEIO, setDiasBloqueio] = useState(DIAS_TRAVA_PADRAO);
   useEffect(() => {
     base44.entities.EscalaHistorico.list('-data_inicio').then(setHistorico);
+    base44.entities.Incompatibilidade.list('created_date').then(setIncompatibilidades).catch(() => {});
     base44.entities.RegrasEscala.list('created_date', 1)
       .then((r) => { const d = Number(r?.[0]?.dias_trava); if (Number.isFinite(d) && d >= 0) setDiasBloqueio(d); })
       .catch(() => {});
@@ -96,6 +100,30 @@ export default function AtribuirCarnes({ pessoas: pessoasInit, carnes, onRefresh
     setRascunho(null);
     setRascunhoOrigem(null);
     setIaInfo(null);
+    setSemSugestao([]);
+  };
+  // Sugestão do próximo bloco por regra simples (sem IA): monta os dois
+  // blocos como rascunho editável; nada é salvo até "Aplicar rascunho".
+  const sugerirBloco = () => {
+    const { rascunho: draft, semSugestao: sem } = sugerirProximoBloco({
+      pessoas: pessoasInit,
+      carnes,
+      historico,
+      incompatibilidades,
+      diasTrava: DIAS_BLOQUEIO,
+      inicioBloco1: blocos.ini1,
+      inicioBloco2: blocos.ini2,
+    });
+    const total = Object.values(draft.seg_qua).flat().length + Object.values(draft.qui_sab).flat().length;
+    if (total === 0) {
+      toast.error('Não consegui sugerir nenhum corte (trava/incompatibilidade). Monte na mão abaixo.');
+      return;
+    }
+    setRascunho(draft);
+    setRascunhoOrigem('sugestao');
+    setIaInfo(null);
+    setSemSugestao(sem);
+    toast.success('Sugestão montada! Revise, troque quem quiser e clique em "Aplicar rascunho".');
   };
   const aplicarRascunho = async () => {
     setAplicando(true);
@@ -110,6 +138,7 @@ export default function AtribuirCarnes({ pessoas: pessoasInit, carnes, onRefresh
       await onRefresh();
       setRascunho(null);
       setRascunhoOrigem(null);
+      setSemSugestao([]);
       toast.success('Rascunho aplicado! Agora informe as datas e clique em "Salvar histórico".');
     } catch {
       toast.error('Erro ao aplicar o rascunho. Verifique se você tem permissão de admin.');
@@ -582,6 +611,28 @@ setTimeout(iniciar, 1500);
           />
         </div>
       </div>
+      {/* Sugerir próximo bloco (somente admin) */}
+      {isAdmin && !rascunho && (
+        <div className="bg-sky-50 border border-sky-200 rounded-xl p-3 space-y-2">
+          <div className="flex flex-wrap items-center gap-2 justify-between">
+            <div className="flex items-center gap-2">
+              <ListChecks className="w-4 h-4 text-sky-600" />
+              <span className="text-sm font-semibold text-sky-900">Sugerir próximo bloco</span>
+            </div>
+            <button
+              onClick={sugerirBloco}
+              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-sky-600 text-white rounded-xl hover:bg-sky-700 transition-colors"
+            >
+              <ListChecks className="w-3.5 h-3.5" /> Sugerir próximo bloco
+            </button>
+          </div>
+          <p className="text-xs text-sky-900/80">
+            Monta os dois blocos por regra simples, sem IA: para cada corte, quem não fez ele dentro da trava de{' '}
+            {DIAS_BLOQUEIO} dias, respeitando incompatibilidades e posto fixo — de preferência quem fez há mais
+            tempo. Nada é salvo até você aplicar; troque quem quiser antes.
+          </p>
+        </div>
+      )}
       {/* Copiar escala anterior (somente admin) */}
       {isAdmin && !rascunho && (
         <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 space-y-2">
@@ -610,19 +661,23 @@ setTimeout(iniciar, 1500);
       )}
       {/* Gerar com IA (somente admin) */}
       {isAdmin && (
-        <div className={`${rascunhoOrigem === 'copia' ? 'bg-emerald-50 border-emerald-200' : 'bg-violet-50 border-violet-200'} border rounded-xl p-3 space-y-2`}>
+        <div className={`${rascunhoOrigem === 'copia' ? 'bg-emerald-50 border-emerald-200' : rascunhoOrigem === 'sugestao' ? 'bg-sky-50 border-sky-200' : 'bg-violet-50 border-violet-200'} border rounded-xl p-3 space-y-2`}>
           <div className="flex flex-wrap items-center gap-2 justify-between">
             <div className="flex items-center gap-2">
               {rascunhoOrigem === 'copia' ? (
                 <Copy className="w-4 h-4 text-emerald-600" />
+              ) : rascunhoOrigem === 'sugestao' ? (
+                <ListChecks className="w-4 h-4 text-sky-600" />
               ) : (
                 <Sparkles className="w-4 h-4 text-violet-600" />
               )}
-              <span className={`text-sm font-semibold ${rascunhoOrigem === 'copia' ? 'text-emerald-900' : 'text-violet-900'}`}>
+              <span className={`text-sm font-semibold ${rascunhoOrigem === 'copia' ? 'text-emerald-900' : rascunhoOrigem === 'sugestao' ? 'text-sky-900' : 'text-violet-900'}`}>
                 {rascunho
                   ? rascunhoOrigem === 'copia'
                     ? 'Cópia da escala anterior — ainda não salva'
-                    : 'Rascunho da IA — ainda não salvo'
+                    : rascunhoOrigem === 'sugestao'
+                      ? 'Sugestão do próximo bloco — ainda não salva'
+                      : 'Rascunho da IA — ainda não salvo'
                   : 'Gerar escala com IA'}
               </span>
             </div>
@@ -640,7 +695,7 @@ setTimeout(iniciar, 1500);
                   <button
                     onClick={aplicarRascunho}
                     disabled={aplicando}
-                    className={`flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white rounded-xl transition-colors disabled:opacity-50 ${rascunhoOrigem === 'copia' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-violet-600 hover:bg-violet-700'}`}
+                    className={`flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white rounded-xl transition-colors disabled:opacity-50 ${rascunhoOrigem === 'copia' ? 'bg-emerald-600 hover:bg-emerald-700' : rascunhoOrigem === 'sugestao' ? 'bg-sky-600 hover:bg-sky-700' : 'bg-violet-600 hover:bg-violet-700'}`}
                   >
                     <Check className="w-3.5 h-3.5" /> {aplicando ? 'Aplicando...' : 'Aplicar rascunho'}
                   </button>
@@ -664,6 +719,20 @@ setTimeout(iniciar, 1500);
               )}
             </div>
           </div>
+          {rascunho && rascunhoOrigem === 'sugestao' && semSugestao.length > 0 && (
+            <div className="bg-amber-50 border border-amber-300 rounded-lg p-2">
+              <p className="text-xs font-semibold text-amber-800 mb-1 flex items-center gap-1">
+                <AlertTriangle className="w-3.5 h-3.5" /> Ficaram sem sugestão — escolha na mão abaixo
+              </p>
+              <ul className="list-disc pl-5 space-y-0.5">
+                {semSugestao.map((s, i) => (
+                  <li key={i} className="text-xs text-amber-900">
+                    {s.carne} ({s.bloco}): ninguém elegível — {s.motivo}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {(!rascunho || rascunhoOrigem === 'ia') && (
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-xs text-violet-900/80">IA:</span>
