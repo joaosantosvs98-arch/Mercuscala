@@ -59,6 +59,22 @@ export default function ImportarPessoas({ pessoas, carnes = [], onRefresh }) {
     onRefresh();
     toast.success('Lista limpa!');
   };
+  const [apagando, setApagando] = useState(null); // id da pessoa sendo apagada
+  const apagarPessoa = async (pessoa) => {
+    // O histórico salvo guarda o nome em texto (pessoa_nome), sem ligação com
+    // o cadastro: apagar a pessoa não apaga escalas antigas nem o relatório.
+    if (!confirm(`Apagar ${pessoa.nome} da lista de pessoas?\n\nO histórico de escalas já salvas continua guardado com esse nome.`)) return;
+    setApagando(pessoa.id);
+    try {
+      await base44.entities.Pessoa.delete(pessoa.id);
+      toast.success(`${pessoa.nome} apagado(a) da lista.`);
+      await onRefresh();
+    } catch {
+      toast.error('Erro ao apagar. Verifique se você tem permissão de admin.');
+    } finally {
+      setApagando(null);
+    }
+  };
   return (
     <div className="space-y-6">
       <div className="bg-card border border-border rounded-2xl p-6">
@@ -93,7 +109,7 @@ export default function ImportarPessoas({ pessoas, carnes = [], onRefresh }) {
               <p className="text-xs text-muted-foreground">{pessoas.length} pessoa(s)</p>
             </div>
           </div>
-          {pessoas.length > 0 && (
+          {isAdmin && pessoas.length > 0 && (
             <Button
               variant="ghost"
               size="sm"
@@ -149,6 +165,18 @@ export default function ImportarPessoas({ pessoas, carnes = [], onRefresh }) {
                       ))}
                     </select>
                   </label>
+                  {isAdmin && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={apagando === p.id}
+                      onClick={() => apagarPessoa(p0)}
+                      className="h-8 px-2 text-destructive hover:text-destructive"
+                      aria-label={`Apagar ${p.nome}`}
+                    >
+                      <Trash2 className="w-4 h-4 mr-1" /> {apagando === p.id ? 'Apagando...' : 'Apagar'}
+                    </Button>
+                  )}
                 </div>
               );
             })}
