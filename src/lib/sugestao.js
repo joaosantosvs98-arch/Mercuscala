@@ -43,7 +43,18 @@ export function sugerirProximoBloco({
   diasTrava = 20,
   inicioBloco1,
   inicioBloco2,
+  quantidades = {}, // nome do corte -> 1, 2 ou 3 pessoas (padrão 1)
 }) {
+  const qtdDoCorte = (carne) => {
+    const q = Number(carne.qtd_pessoas ?? quantidades[carne.nome] ?? 1);
+    return [1, 2, 3].includes(q) ? q : 1;
+  };
+  // Rony e Gustavo ficam fixos no Reprocesso (pedido de João, 2026-12-30),
+  // mesmo se o cadastro ainda não estiver marcado com fixo_em.
+  const corteReprocesso = carnes.find((c) => norm(c.nome).includes('reprocesso'));
+  const fixoEfetivo = (p) =>
+    p.fixo_em ||
+    (corteReprocesso && ['rony', 'gustavo'].includes(norm(p.nome)) ? corteReprocesso.nome : null);
   const ultimas = ultimasDatas(historico);
   const pares = (incompatibilidades || []).map((i) => [i.pessoa_a, i.pessoa_b].filter(Boolean));
   const incompativelCom = (nome, nomesNoBloco) =>
@@ -73,18 +84,22 @@ export function sugerirProximoBloco({
     };
 
     // 1) Postos fixos primeiro: quem é fixo num corte fica nele.
-    const cortesFixos = new Set();
+    // Fixos contam nas vagas do corte (se forem mais que a quantidade, ficam todos).
+    const vagasPreenchidas = {}; // nome do corte -> quantas pessoas já entraram
     for (const p of pessoas) {
-      if (!p.fixo_em) continue;
-      const carne = carnes.find((c) => c.nome === p.fixo_em);
+      const fixo = fixoEfetivo(p);
+      if (!fixo) continue;
+      const carne = carnes.find((c) => c.nome === fixo);
       if (!carne) continue;
       atribuir(p, carne);
-      cortesFixos.add(carne.nome);
+      vagasPreenchidas[carne.nome] = (vagasPreenchidas[carne.nome] || 0) + 1;
     }
 
     // Motivo de uma pessoa não poder pegar um corte neste bloco (null = pode).
     const motivoBloqueio = (p, carne) => {
-      if (p.fixo_em && p.fixo_em !== carne.nome) return 'posto fixo em outro corte';
+      if ((rascunho[turno][p.nome] || []).includes(carne.nome)) return 'já está neste corte';
+      const fixo = fixoEfetivo(p);
+      if (fixo && fixo !== carne.nome) return 'posto fixo em outro corte';
       const quem = carne.quem_embala;
       if (quem === 'homens' && p.sexo === 'F') return 'peça só de homens';
       if (quem === 'mulheres' && p.sexo === 'M') return 'peça só de mulheres';
@@ -108,11 +123,14 @@ export function sugerirProximoBloco({
 
     // 2) Cortes mais restritos primeiro (menos elegíveis), desempate pelo nome.
     const restantes = carnes
-      .filter((c) => !cortesFixos.has(c.nome))
+      .filter((c) => (vagasPreenchidas[c.nome] || 0) < qtdDoCorte(c))
       .map((c) => ({ carne: c, qtd: elegiveis(c).length }))
       .sort((a, b) => a.qtd - b.qtd || a.carne.nome.localeCompare(b.carne.nome, 'pt-BR'));
 
     for (const { carne } of restantes) {
+      const vagas = qtdDoCorte(carne) - (vagasPreenchidas[carne.nome] || 0);
+      let preenchidas = 0;
+      for (let vaga = 0; vaga < vagas; vaga++) {
       const candidatos = elegiveis(carne).sort((a, b) => {
         const ua = ultimas.get(`${a.nome}|${carne.nome}`);
         const ub = ultimas.get(`${b.nome}|${carne.nome}`);
@@ -124,16 +142,18 @@ export function sugerirProximoBloco({
         if (carga[a.nome] !== carga[b.nome]) return carga[a.nome] - carga[b.nome];
         return a.nome.localeCompare(b.nome, 'pt-BR');
       });
-      if (candidatos.length === 0) {
-        // Motivo predominante entre quem poderia pelo grupo/sexo, para avisar na tela.
+      if (candidatos.length === 0) break;
+      atribuir(candidatos[0], carne);
+      preenchidas += 1;
+      }
+      if (preenchidas < vagas) {
+        // Motivo predominante entre quem não pôde entrar, para avisar na tela.
         const motivos = pessoas.map((p) => motivoBloqueio(p, carne)).filter(Boolean);
         const conta = {};
         motivos.forEach((m) => { conta[m] = (conta[m] || 0) + 1; });
         const motivo = Object.entries(conta).sort((a, b) => b[1] - a[1])[0]?.[0] || 'sem pessoa elegível';
-        semSugestao.push({ carne: carne.nome, bloco: rotulo, motivo });
-        continue;
+        semSugestao.push({ carne: carne.nome, bloco: rotulo, motivo, vagasFaltando: vagas - preenchidas });
       }
-      atribuir(candidatos[0], carne);
     }
   }
 

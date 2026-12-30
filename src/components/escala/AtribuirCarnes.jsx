@@ -10,6 +10,7 @@ import { AlertTriangle, Check, Copy, Info, FileDown, ListChecks, Printer, Save, 
 import { useAuth } from '@/lib/AuthContext';
 import { AVISO_TROCA, INICIO_RODIZIO, blocosAPartir, hojeISO, inicioBlocoAtual } from '@/lib/blocos';
 import { sugerirProximoBloco } from '@/lib/sugestao';
+import { carregarQtdPessoas } from '@/lib/qtdPessoas';
 
 const DIAS_TRAVA_PADRAO = 20;
 
@@ -39,6 +40,7 @@ export default function AtribuirCarnes({ pessoas: pessoasInit, carnes, onRefresh
   const [rascunhoOrigem, setRascunhoOrigem] = useState(null); // 'ia' | 'copia' | 'sugestao'
   const [semSugestao, setSemSugestao] = useState([]); // cortes sem pessoa elegível na sugestão
   const [incompatibilidades, setIncompatibilidades] = useState([]);
+  const [qtdPessoas, setQtdPessoas] = useState({});
   const [iaInfo, setIaInfo] = useState(null); // { justificativas, avisos, violacoes, modelo }
   const [gerando, setGerando] = useState(false);
   const [ia, setIa] = useState(() => { try { return localStorage.getItem('mercuescala_ia') || 'auto'; } catch { return 'auto'; } });
@@ -61,6 +63,7 @@ export default function AtribuirCarnes({ pessoas: pessoasInit, carnes, onRefresh
   useEffect(() => {
     base44.entities.EscalaHistorico.list('-data_inicio').then(setHistorico);
     base44.entities.Incompatibilidade.list('created_date').then(setIncompatibilidades).catch(() => {});
+    carregarQtdPessoas().then(setQtdPessoas);
     base44.entities.RegrasEscala.list('created_date', 1)
       .then((r) => { const d = Number(r?.[0]?.dias_trava); if (Number.isFinite(d) && d >= 0) setDiasBloqueio(d); })
       .catch(() => {});
@@ -113,6 +116,7 @@ export default function AtribuirCarnes({ pessoas: pessoasInit, carnes, onRefresh
       diasTrava: DIAS_BLOQUEIO,
       inicioBloco1: blocos.ini1,
       inicioBloco2: blocos.ini2,
+      quantidades: qtdPessoas,
     });
     const total = Object.values(draft.seg_qua).flat().length + Object.values(draft.qui_sab).flat().length;
     if (total === 0) {
@@ -727,7 +731,7 @@ setTimeout(iniciar, 1500);
               <ul className="list-disc pl-5 space-y-0.5">
                 {semSugestao.map((s, i) => (
                   <li key={i} className="text-xs text-amber-900">
-                    {s.carne} ({s.bloco}): ninguém elegível — {s.motivo}
+                    {s.carne} ({s.bloco}): {s.vagasFaltando > 1 ? `faltaram ${s.vagasFaltando} pessoas` : 'faltou 1 pessoa'} — {s.motivo}
                   </li>
                 ))}
               </ul>

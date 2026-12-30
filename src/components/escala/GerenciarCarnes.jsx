@@ -6,6 +6,7 @@ import { Beef, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import NomeEditavel from './NomeEditavel';
 import { useAuth } from '@/lib/AuthContext';
+import { carregarQtdPessoas, salvarQtdPessoas } from '@/lib/qtdPessoas';
 const QUEM_EMBALA = [
   { v: 'ambos', label: 'Homens e mulheres' },
   { v: 'homens', label: 'Só homens' },
@@ -22,10 +23,27 @@ export default function GerenciarCarnes({ carnes: carnesInit, onRefresh }) {
   const [quemNovo, setQuemNovo] = useState('ambos');
   const [grupoNovo, setGrupoNovo] = useState('Traseiro');
 
+  const [qtdPessoas, setQtdPessoas] = useState({});
+
   // Sync when parent refreshes
   useEffect(() => {
     setCarnes(carnesInit);
   }, [carnesInit]);
+
+  useEffect(() => { carregarQtdPessoas().then(setQtdPessoas); }, []);
+
+  const mudarQtdPessoas = async (carne, valor) => {
+    const mapa = { ...qtdPessoas, [carne.nome]: valor };
+    if (valor === 1) delete mapa[carne.nome];
+    setQtdPessoas(mapa);
+    try {
+      await salvarQtdPessoas(mapa);
+      toast.success(`${carne.nome}: ${valor} pessoa(s) na sugestão do bloco.`);
+    } catch {
+      toast.error('Erro ao salvar a quantidade. Verifique se você tem permissão de admin.');
+      carregarQtdPessoas().then(setQtdPessoas);
+    }
+  };
 
   const adicionar = async () => {
     if (!novo.trim()) return;
@@ -149,6 +167,18 @@ export default function GerenciarCarnes({ carnes: carnesInit, onRefresh }) {
                   </select>
                 </div>
                 <div className="flex items-center gap-1">
+                <select
+                  value={qtdPessoas[c.nome] || 1}
+                  onChange={(e) => mudarQtdPessoas(c, Number(e.target.value))}
+                  disabled={String(c.id).startsWith('tmp-')}
+                  title="Quantas pessoas neste corte na sugestão do bloco"
+                  aria-label="Pessoas neste corte"
+                  className="h-8 text-xs border border-border rounded-md bg-background px-1.5"
+                >
+                  <option value={1}>1 pessoa</option>
+                  <option value={2}>2 pessoas</option>
+                  <option value={3}>3 pessoas</option>
+                </select>
                 <select
                   value={c.quem_embala || 'ambos'}
                   onChange={(e) => mudarQuemEmbala(c, e.target.value)}
